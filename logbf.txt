@@ -1,0 +1,166 @@
+repeat task.wait() until game:IsLoaded()
+
+pcall(function()
+    local Modules = game:GetService("ReplicatedStorage"):WaitForChild("Modules", 10)
+    if Modules and not Modules:FindFirstChild("SkinUtil") then
+        local fake = Instance.new("ModuleScript")
+        fake.Name = "SkinUtil"
+        fake.Source = [[
+            local SkinUtil = {}
+            SkinUtil.FruitSkins = {}
+            SkinUtil.GetSkin = function() return nil end
+            SkinUtil.GetSkins = function() return {} end
+            setmetatable(SkinUtil, {__index = function() return {} end})
+            return SkinUtil
+        ]]
+        fake.Parent = Modules
+    end
+end)
+
+task.wait(2)
+
+getgenv().HorstConfig = {
+    ["EnableLog"] = false,
+    ["Whitescreen"] = false,
+    ["EnableAddFriends"] = false,
+    ["LockFps"] = {
+        ["EnableLockFps"] = false,
+        ["LockFpsAmount"] = 30
+    }
+}
+
+loadstring(game:HttpGet("https://raw.githubusercontent.com/HorstSpaceX/last_update/main/on_loaded.lua"))()
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local player = Players.LocalPlayer
+
+local function formatNumber(n)
+    if n >= 1000000 then
+        return string.format("%.1fM", n / 1000000)
+    elseif n >= 1000 then
+        return string.format("%.1fK", n / 1000)
+    end
+    return tostring(n)
+end
+
+local function getItemMastery(itemId)
+    local ok, service = pcall(function()
+        return require(ReplicatedStorage.ItemReplicationService)
+    end)
+    if not ok or not service then return nil end
+    local items = service:GetItems()
+    for _, v in pairs(items or {}) do
+        if type(v) == "table" and v.ItemId == itemId and v.Key == "Mastery" then
+            return v.Value or 0
+        end
+    end
+    return nil
+end
+
+local function getSanguineArtLevel()
+    local backpack = player:FindFirstChild("Backpack")
+    if backpack then
+        local weapon = backpack:FindFirstChild("Sanguine Art")
+        if weapon then
+            local lvl = weapon:FindFirstChild("Level")
+            return lvl and lvl.Value or nil
+        end
+    end
+    local char = player.Character
+    if char then
+        local weapon = char:FindFirstChild("Sanguine Art")
+        if weapon then
+            local lvl = weapon:FindFirstChild("Level")
+            return lvl and lvl.Value or nil
+        end
+    end
+    return nil
+end
+
+local function getDracoTraining()
+    local ok, data = pcall(function()
+        return ReplicatedStorage.Remotes.CommF_:InvokeServer("TempleClock", "Check")
+    end)
+    if not ok or not data then return "❓" end
+    if data.Race ~= "Draco" then return "❓" end
+    local c = data.RaceDetails and data.RaceDetails.C or 0
+    return "Draco V4[T" .. tostring(c) .. "]" .. (c >= 10 and "✅" or "❌")
+end
+
+local function getBeliAndFragments()
+    local data = player:FindFirstChild("Data")
+    if not data then return nil, nil end
+    local beli = data:FindFirstChild("Beli")
+    local fragments = data:FindFirstChild("Fragments")
+    return beli and beli.Value or nil, fragments and fragments.Value or nil
+end
+
+local function checkFruitAwaken()
+    local backpack = player:FindFirstChild("Backpack")
+    if not backpack then return "None" end
+
+    for _, tool in pairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") and tool.ToolTip == "Blox Fruit" then
+            local fruitName = tool.Name
+            local awakened = tool:FindFirstChild("AwakenedMoves")
+            local dataModule = tool:FindFirstChild("Data")
+            if not awakened or not dataModule then
+                return fruitName .. "[NoAwaken]"
+            end
+
+            local ok, data = pcall(function() return require(dataModule) end)
+            if not ok or not data or not data.Lvl then
+                return fruitName .. "[NoData]"
+            end
+
+            local total = 0
+            local count = 0
+            for skill, _ in pairs(data.Lvl) do
+                total = total + 1
+                if awakened:FindFirstChild(skill) then
+                    count = count + 1
+                end
+            end
+
+            if count >= total then
+                return fruitName .. "[FullAwake✅]"
+            else
+                return fruitName .. "[Awake " .. count .. "/" .. total .. "❌]"
+            end
+        end
+    end
+    return "None"
+end
+
+task.spawn(function()
+    while task.wait(10) do
+        local sanguineLvl = getSanguineArtLevel()
+        local sanguineStr = sanguineLvl and ("🥊SanguineArt[" .. tostring(sanguineLvl) .. "]" .. (sanguineLvl >= 350 and "✅" or "❌")) or "🥊SanguineArt:None"
+
+        local cdkLvl = getItemMastery(1239)
+        local cdkStr = cdkLvl and ("⚔️CDK[" .. tostring(cdkLvl) .. "]" .. (cdkLvl >= 375 and "✅" or "❌")) or "⚔️CDK:None"
+
+        local dracoStr = getDracoTraining()
+        local beli, fragments = getBeliAndFragments()
+        local beliStr = beli and ("B:" .. formatNumber(beli)) or "B:None"
+        local fragStr = fragments and ("F:" .. formatNumber(fragments)) or "F:None"
+        local fruitStr = checkFruitAwaken()
+
+        local message = sanguineStr .. " " .. beliStr .. " " .. fragStr .. " " .. cdkStr .. " 🐉" .. dracoStr .. " " .. fruitStr
+
+        local jsonData = HttpService:JSONEncode({
+            SanguineArt = sanguineLvl or 0,
+            CDK = cdkLvl or 0,
+            Beli = beli or 0,
+            Fragments = fragments or 0,
+            Draco = dracoStr,
+            Fruit = fruitStr,
+        })
+
+        if _G.Horst_SetDescription then
+            _G.Horst_SetDescription(message, jsonData)
+        end
+    end
+end)
